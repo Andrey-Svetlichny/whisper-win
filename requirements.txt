@@ -1,0 +1,35 @@
+# Audio capture. PortAudio is bundled in the wheel; cffi is the real binary dep.
+# WASAPI is pinned in audio_source.py rather than here: the bundled PortAudio
+# build carries MME, DirectSound, WASAPI and WDM-KS, and MME is the one PortAudio
+# picks by default -- which would accept 16 kHz on a 48 kHz microphone and
+# resample it through the kernel mixer behind our back.
+sounddevice
+numpy
+scipy               # the mic refuses 16 kHz on WASAPI, so this is always used
+
+# VAD: Silero v6 on ggml, cp39-abi3 win_amd64 wheel, zero runtime deps. abi3 is
+# why it loads on 3.14 at all -- but it also means it will NOT load on the
+# free-threaded 3.14t build, which cannot load abi3 wheels. Install the standard
+# interpreter.
+pysilero-vad==3.4.0
+
+# ASR. faster-whisper itself is installed separately with --no-deps to skip
+# onnxruntime, which it imports only for its own Silero filter; we always pass
+# vad_filter=False, because our segmenter has already cut the phrase and
+# faster-whisper's VAD defaults to min_silence_duration_ms=2000 and would fight
+# it. Everything faster_whisper touches at import time is listed here instead.
+ctranslate2==4.8.1  # 4.5+ needs cuDNN 9 and CUDA >= 12.3; 4.4.0 was the last cuDNN 8
+av                  # imported by faster_whisper.audio at package import time
+tokenizers
+huggingface_hub
+tqdm
+
+# The CUDA libraries the ctranslate2 wheel does NOT bundle. It ships only
+# ctranslate2.dll, cudnn64_9.dll and libiomp5md.dll -- and cudnn64_9.dll is just
+# the dispatcher, which loads cudnn_ops64_9.dll and cudnn_graph64_9.dll at the
+# first convolution and kills the process outright if it cannot find them. On
+# Windows these wheels install into site-packages/nvidia/<component>/bin, not
+# /lib, so the LD_LIBRARY_PATH recipe in faster-whisper's README does not apply
+# here; see cuda_dlls.py.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*   # cuDNN 8 gives "Cannot load symbol cudnnCreateTensorDescriptor"

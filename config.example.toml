@@ -1,0 +1,53 @@
+# Copy to config.toml and edit. Every value here is the default, so a key you
+# do not care about can simply be deleted.
+#
+# Precedence: this file, then WHISPER_WT_* environment variables, then command
+# line flags. Searched in order: ./config.toml, %APPDATA%\whisper-wt\config.toml,
+# ~/.config/whisper-wt/config.toml. The file must be UTF-8.
+
+# --- speech recognition ----------------------------------------------------
+language = "auto"          # auto | ru | en. Pinning it removes an encoder pass.
+model = "deepdml/faster-whisper-large-v3-turbo-ct2"
+compute_type = "float16"   # float16 | int8_float16 | int8 | float32
+gpu_index = 0
+beam_size = 1              # 1 is greedy; the acceptance thresholds assume it
+sticky_language = true     # reuse a detected language for short phrases
+
+# Nudges whisper to spell tool names in Latin rather than transliterating them.
+# Unset it (or set it to "") to send no prompt at all.
+# initial_prompt = "Терминальные команды: git commit, winget install, wsl."
+
+# --- audio input -----------------------------------------------------------
+# A name substring, never an index: indices renumber whenever anything is
+# plugged in. See `whisper-wt --list-devices`.
+# device = "Plantronics"
+sample_rate = 16000
+host_api = "Windows WASAPI"   # see the module docstring in audio_source.py
+
+# --- voice activity detection ----------------------------------------------
+vad = "silero"             # silero | energy
+threshold_start = 0.6
+threshold_continue = 0.35
+speech_start_frames = 3    # ~96 ms, so a key click cannot open an utterance
+silence_ms = 500           # quiet this long ends a phrase
+preroll_ms = 320           # kept, so the first phoneme is not clipped
+tail_pad_ms = 200
+min_speech_ms = 300        # a one-word "Roger" has to survive this
+min_speech_ratio = 0.25
+max_utterance_ms = 20000
+
+# --- keyword and output ----------------------------------------------------
+keyword_enter = true       # saying "Roger" alone presses Return
+keyword_extra = []         # extra spellings, once you hear how it mishears you
+strip_trailing_punctuation = true
+join_with_space = true
+join_window_s = 8.0
+delivery = "console"       # console | foreground -- see the README before changing
+
+# --- plumbing --------------------------------------------------------------
+asr_queue_size = 4
+blocklist_extra = []       # phrases to drop outright, matched whole
+# cudnn_dir = "C:\\Program Files\\NVIDIA\\CUDNN\\v9\\bin"
+# cublas_dir = ""
+dry_run = false
+verbose = false
