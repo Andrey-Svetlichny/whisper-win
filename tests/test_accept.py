@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from whisper_wt.asr import accept
+from whisper_win.asr import accept
 
 
 @dataclass

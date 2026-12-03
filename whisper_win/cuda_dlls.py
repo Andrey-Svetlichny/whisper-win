@@ -30,7 +30,7 @@ import logging
 import os
 from pathlib import Path
 
-log = logging.getLogger("whisper_wt")
+log = logging.getLogger("whisper_win")
 
 # Kept forever: closing an add_dll_directory handle un-adds the directory, and
 # these have to stay valid for as long as the process might load a CUDA library.

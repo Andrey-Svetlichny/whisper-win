@@ -9,7 +9,7 @@ import ctypes
 
 import pytest
 
-from whisper_wt import injector
+from whisper_win import injector
 
 KEY_EVENT = 0x0001
 VK_RETURN = 0x0D

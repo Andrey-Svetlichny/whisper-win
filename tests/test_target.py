@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from whisper_wt.wt_sink import Session, TargetTracker
+from whisper_win.wt_sink import Session, TargetTracker
 
 ALIVE = lambda pid: True            # noqa: E731 - a stub, not a policy
 DEAD = lambda pid: False            # noqa: E731

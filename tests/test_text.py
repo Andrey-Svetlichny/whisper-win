@@ -2,7 +2,7 @@
 
 import pytest
 
-from whisper_wt import text
+from whisper_win import text
 
 
 # --- the keyword is a phrase of its own -----------------------------------

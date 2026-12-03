@@ -8,8 +8,8 @@ is a phrase that never happened, which looks exactly like a broken microphone.
 import numpy as np
 import pytest
 
-from whisper_wt.config import Config
-from whisper_wt.segmenter import LEAD_SILENCE_MS, Segmenter
+from whisper_win.config import Config
+from whisper_win.segmenter import LEAD_SILENCE_MS, Segmenter
 
 FRAME = 512
 FRAME_MS = 1000 * FRAME / 16000         # 32 ms at 16 kHz
@@ -152,3 +152,25 @@ def test_the_vad_is_reset_between_utterances():
     # Silero's recurrent state drifts if it is carried across phrases.
     _, vad = run(speech(20) + silence(30) + speech(20) + silence(30))
     assert vad.resets >= 2
+
+
+# --- diagnostics ----------------------------------------------------------
+# A muted headset and a broken pipeline both print nothing at all; these are
+# what --verbose shows instead.
+def test_last_probability_follows_the_vad():
+    segmenter = Segmenter(Config(), ScriptedVad([0.1, 0.7]))
+    tone = np.full(FRAME, 1000, dtype=np.int16)
+    segmenter.push(tone)
+    assert segmenter.last_probability == 0.1
+    segmenter.push(tone)
+    assert segmenter.last_probability == 0.7
+
+
+def test_a_phrase_too_short_to_keep_is_logged_not_silently_lost(caplog):
+    caplog.set_level("DEBUG", logger="whisper_win.segmenter")
+    # 4 frames (~128 ms) opens an utterance but is under min_speech_ms=300.
+    segments, _ = run(speech(4) + silence(40))
+    assert segments == []
+    messages = [r.getMessage() for r in caplog.records]
+    assert "speech start" in messages
+    assert any(m.startswith("too short, ignored") for m in messages)

@@ -8,7 +8,7 @@ for dictation that is arguably the better target anyway, since you dictate into
 the shell you are working in.
 
 So each shell stamps a small JSON file under
-`%LOCALAPPDATA%\\whisper-wt\\sessions\\<WT_SESSION>.json` from its prompt and from
+`%LOCALAPPDATA%\\whisper-win\\sessions\\<WT_SESSION>.json` from its prompt and from
 its command-start hook, carrying the pane's WT_SESSION, the shell's PID and a
 sequence number. This module reads that directory, drops entries whose process
 has died, ignores our own pane, and takes the most recent of what is left.
@@ -49,7 +49,7 @@ def sessions_dir() -> Path:
     """Where the shell hooks write. LocalAppData: this is machine state, and
     following the user onto another machine would only mean stale PIDs."""
     local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    return Path(local) / "whisper-wt" / "sessions"
+    return Path(local) / "whisper-win" / "sessions"
 
 
 def own_session_id(explicit: str | None = None) -> str | None:
@@ -198,7 +198,7 @@ class ConsoleSink:
         session = self._tracker.target()
         if session is None:
             log.warning("no target session — open a pane with the shell hook "
-                        "installed (whisper-wt --print-hook)")
+                        "installed (whisper-win --print-hook)")
             return
 
         text = utterance.text

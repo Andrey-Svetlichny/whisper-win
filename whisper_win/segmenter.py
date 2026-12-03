@@ -8,6 +8,7 @@ does not cut the phrase in half).
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from dataclasses import dataclass
 
@@ -15,6 +16,8 @@ import numpy as np
 
 from .config import Config
 from .vad import VadBackend
+
+log = logging.getLogger(__name__)
 
 # Whisper is poor at the very edges of its input; a little silence in front helps.
 LEAD_SILENCE_MS = 100
@@ -51,6 +54,7 @@ class Segmenter:
         self._speech_frames = 0
         self._frames_since_start = 0
         self._silence_run = 0
+        self.last_probability = 0.0
 
     @property
     def speaking(self) -> bool:
@@ -59,6 +63,7 @@ class Segmenter:
     def push(self, frame: np.ndarray) -> Segment | None:
         """Feed one int16 frame. Returns a Segment when an utterance closes."""
         probability = self._vad.probability(frame)
+        self.last_probability = probability
 
         if not self._speaking:
             self._preroll.append(frame)
@@ -94,6 +99,7 @@ class Segmenter:
         self._silence_run = 0
         self._speaking = True
         self._preroll.clear()
+        log.debug("speech start")
 
     def _close(self, *, truncated: bool) -> Segment | None:
         frames = self._frames
@@ -109,6 +115,7 @@ class Segmenter:
         if not frames:
             return None
         if speech_ms < self._cfg.min_speech_ms or ratio < self._cfg.min_speech_ratio:
+            log.debug("too short, ignored (%.0f ms speech, ratio %.2f)", speech_ms, ratio)
             return None
 
         audio = np.concatenate(frames).astype(np.float32) / 32768.0

@@ -1,4 +1,4 @@
-# whisper-wt
+# whisper-win
 
 Hands-free dictation into Windows Terminal. It listens continuously, cuts speech
 into phrases with a VAD, transcribes each phrase locally with whisper on the GPU,
@@ -54,7 +54,7 @@ Then install the shell hook, which is how the daemon knows which pane you are
 working in:
 
 ```powershell
-.venv\Scripts\python -m whisper_wt --install-hook
+.venv\Scripts\python -m whisper_win --install-hook
 ```
 
 That appends one `.` line to your PowerShell profile; `--print-hook` shows you
@@ -67,10 +67,12 @@ typed into.
 Run it in its own pane, next to the one you want to dictate into:
 
 ```powershell
-.venv\Scripts\python -m whisper_wt
+.\start.ps1
 ```
 
-It never types into its own pane. Useful flags:
+`start.ps1` runs `.venv\Scripts\python -m whisper_win` from the repository root
+(where `config.toml` is looked up), passes every flag through, and warns if the
+prompt hook is missing from your profile. It never types into its own pane. Useful flags:
 
 | Flag | |
 |---|---|
@@ -79,6 +81,13 @@ It never types into its own pane. Useful flags:
 | `--language ru` | pin the language, which also removes an encoder pass |
 | `--no-enter` | ignore the keyword; never press Return |
 | `-v` | log the metrics behind every accept and drop |
+| `--no-tab-status` | do not show the status dot in the tab title |
+
+The daemon's own tab shows **🟡 Whisper initializing** while the model loads,
+**🟢 Whisper** once the model is loaded and the microphone is open — speak and it
+will be typed — and **🔴 Whisper** if the microphone is lost; a dry run shows
+**🟢 Whisper dry-run**. If the shell prompt keeps overwriting the title, set
+`suppressApplicationTitle` on that profile.
 
 ## How it works
 
@@ -93,7 +102,7 @@ WASAPI thread ──int16 frames──▶ segmenter thread ──utterances─�
                                           ▼
                               the target pane's shell
 
-  each shell ──prompt/Enter hook──▶ %LOCALAPPDATA%\whisper-wt\sessions\<WT_SESSION>.json
+  each shell ──prompt/Enter hook──▶ %LOCALAPPDATA%\whisper-win\sessions\<WT_SESSION>.json
 ```
 
 **Delivery.** Windows Terminal has no scripting API, no plugin model and no way
@@ -164,10 +173,22 @@ in `config.toml` at the directory holding the DLLs.
 
 ### Microphone
 
+If nothing at all is printed while you speak — not even `dropped (…)` — run
+`.\start.ps1 --dry-run -v`. It prints the microphone level and the peak VAD
+score once a second. Speech should push `vad max` towards 1.0; a phrase opens
+at 0.6.
+
 Settings → Privacy & security → Microphone: both "Microphone access" and "Let
 desktop apps access your microphone" must be on. A revoked grant does not raise
-an error — it yields digital silence forever — so the daemon warns after 60
-seconds of exact zeros. A microphone muted in hardware looks identical.
+an error — it yields digital silence forever — so the daemon warns after 20
+seconds of (near-)silence. A microphone muted in hardware looks identical.
+
+**Poly / Plantronics headsets.** The Mute button changes meaning: while no
+program has the microphone open it toggles *Open Mic* (hear-through) and the
+headset says "Open mic on/off"; once a program opens the mic it toggles real
+Mute ("Mute on/off"), and that state persists, e.g. from the last Teams call. A
+muted headset sends exact zeros or a faint hiss, never an error. So start the
+daemon first, then make sure you hear "Mute off".
 
 `--list-devices` shows only WASAPI devices, which is deliberate: every
 microphone appears once per host API, and PortAudio's Windows default is MME,

@@ -12,8 +12,8 @@ import threading
 import numpy as np
 import pytest
 
-import whisper_wt.audio_source as mod
-from whisper_wt.audio_source import AudioSource
+import whisper_win.audio_source as mod
+from whisper_win.audio_source import AudioSource
 
 HOSTAPIS = [
     {"name": "MME", "default_input_device": 1},
@@ -186,3 +186,45 @@ def test_fit_pads_with_silence_not_garbage():
 
 def _refuse(**kwargs):
     raise ValueError("Invalid sample rate")
+
+
+# --- channels and the silence watchdog ---------------------------------------
+def test_to_mono_averages_channels():
+    block = np.array([[100, 300], [-200, -200], [32767, 32767]], dtype=np.int16)
+    assert mod.to_mono(block).tolist() == [200, -200, 32767]
+    assert mod.to_mono(block).dtype == np.int16
+
+
+def test_to_mono_passes_a_single_channel_through():
+    block = np.array([[5], [6]], dtype=np.int16)
+    assert mod.to_mono(block).tolist() == [5, 6]
+
+
+def _clock(monkeypatch, start=1000.0):
+    now = [start]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: now[0])
+    return now
+
+
+def test_near_silence_counts_as_silence(monkeypatch, caplog):
+    # A muted Poly headset sends a faint hiss, not zeros.
+    now = _clock(monkeypatch)
+    source = make_source()
+    hiss = np.full(512, 40, dtype=np.int16)
+    source._watch_for_silence(hiss)
+    now[0] += mod.SILENCE_WARN_S + 1
+    with caplog.at_level("WARNING", logger="whisper_win.audio_source"):
+        source._watch_for_silence(hiss)
+    assert any("silent" in r.getMessage() for r in caplog.records)
+
+
+def test_speech_level_resets_the_silence_timer(monkeypatch, caplog):
+    now = _clock(monkeypatch)
+    source = make_source()
+    source._watch_for_silence(np.zeros(512, dtype=np.int16))
+    now[0] += mod.SILENCE_WARN_S - 1
+    source._watch_for_silence(np.full(512, 2000, dtype=np.int16))
+    now[0] += 5
+    with caplog.at_level("WARNING", logger="whisper_win.audio_source"):
+        source._watch_for_silence(np.zeros(512, dtype=np.int16))
+    assert not caplog.records

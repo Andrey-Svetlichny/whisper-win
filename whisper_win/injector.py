@@ -313,7 +313,7 @@ class Injector:
         if self._process is not None and self._process.poll() is None:
             return self._process
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "whisper_wt.injector"],
+            [sys.executable, "-m", "whisper_win.injector"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             # No console of its own, and no window flashing up once per phrase.
             creationflags=DETACHED_PROCESS | CREATE_NO_WINDOW,

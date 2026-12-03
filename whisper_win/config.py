@@ -1,4 +1,4 @@
-"""Configuration: TOML file, then WHISPER_WT_* env vars, then CLI flags."""
+"""Configuration: TOML file, then whisper_win_* env vars, then CLI flags."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-log = logging.getLogger("whisper_wt")
+log = logging.getLogger("whisper_win")
 
 LANGUAGES = ("auto", "ru", "en")
 VAD_BACKENDS = ("silero", "energy")
@@ -30,9 +30,9 @@ def _appdata() -> Path:
 
 CONFIG_PATHS = (
     Path("config.toml"),
-    _appdata() / "whisper-wt" / "config.toml",
+    _appdata() / "whisper-win" / "config.toml",
     # Kept third so a config copied off the Mac still works unchanged.
-    Path.home() / ".config" / "whisper-wt" / "config.toml",
+    Path.home() / ".config" / "whisper-win" / "config.toml",
 )
 
 # Nudges whisper to spell technical words in Latin instead of transliterating
@@ -99,6 +99,7 @@ class Config:
     cublas_dir: str | None = None
     dry_run: bool = False
     verbose: bool = False
+    tab_status: bool = True                # status dot in the WT tab title
 
     def __post_init__(self) -> None:
         if self.language not in LANGUAGES:
@@ -173,7 +174,7 @@ def load(path: Path | None = None, overrides: dict | None = None) -> Config:
         raise ValueError(f"unknown config keys: {', '.join(sorted(unknown))}")
 
     for name, default in defaults.items():
-        env = os.environ.get(f"WHISPER_WT_{name.upper()}")
+        env = os.environ.get(f"whisper_win_{name.upper()}")
         if env is None:
             continue
         target = type(default) if default is not None else str

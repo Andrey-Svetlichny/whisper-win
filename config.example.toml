@@ -1,9 +1,9 @@
 # Copy to config.toml and edit. Every value here is the default, so a key you
 # do not care about can simply be deleted.
 #
-# Precedence: this file, then WHISPER_WT_* environment variables, then command
-# line flags. Searched in order: ./config.toml, %APPDATA%\whisper-wt\config.toml,
-# ~/.config/whisper-wt/config.toml. The file must be UTF-8.
+# Precedence: this file, then whisper_win_* environment variables, then command
+# line flags. Searched in order: ./config.toml, %APPDATA%\whisper-win\config.toml,
+# ~/.config/whisper-win/config.toml. The file must be UTF-8.
 
 # --- speech recognition ----------------------------------------------------
 language = "auto"          # auto | ru | en. Pinning it removes an encoder pass.
@@ -19,7 +19,7 @@ sticky_language = true     # reuse a detected language for short phrases
 
 # --- audio input -----------------------------------------------------------
 # A name substring, never an index: indices renumber whenever anything is
-# plugged in. See `whisper-wt --list-devices`.
+# plugged in. See `whisper-win --list-devices`.
 # device = "Plantronics"
 sample_rate = 16000
 host_api = "Windows WASAPI"   # see the module docstring in audio_source.py
@@ -51,3 +51,5 @@ blocklist_extra = []       # phrases to drop outright, matched whole
 # cublas_dir = ""
 dry_run = false
 verbose = false
+# ON/OFF indicator in the Windows Terminal tab title
+tab_status = true

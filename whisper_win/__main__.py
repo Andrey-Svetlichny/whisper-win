@@ -1,4 +1,4 @@
-"""whisper-wt — hands-free dictation into Windows Terminal.
+"""whisper-win — hands-free dictation into Windows Terminal.
 
 Layout: the asyncio loop in the main thread delivers into the target pane, while
 three daemon threads do the work — microphone capture, VAD segmentation, and
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import math
 import os
 import queue
 import sys
@@ -34,18 +35,19 @@ from .asr import Transcriber
 from .audio_source import AudioSource, describe_devices
 from .config import COMPUTE_TYPES, LANGUAGES, VAD_BACKENDS, Config, load
 from .segmenter import Segmenter
+from .tab_status import TabStatus
 from .wt_sink import ConsoleSink, DryRunSink, ForegroundSink, own_session_id
 
-log = logging.getLogger("whisper_wt")
+log = logging.getLogger("whisper_win")
 
 FRAME_QUEUE_SIZE = 64       # ~2 s of audio; the segmenter is never this slow
 HOOK_PATH = Path(__file__).parent / "hooks" / "prompt-hook.ps1"
-HOOK_MARKER = "whisper-wt shell hook"
+HOOK_MARKER = "whisper-win shell hook"
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="whisper-wt",
+        prog="whisper-win",
         description="Dictate into the Windows Terminal pane you were last "
                     'working in. Read what was typed, then say "Roger" on its '
                     "own to press Return.",
@@ -75,6 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="keep a trailing period on dictated text")
     parser.add_argument("--dry-run", action="store_true",
                         help="print what would be typed; never touch a pane")
+    parser.add_argument("--no-tab-status", action="store_true",
+                        help="do not show the status dot in the Windows Terminal tab title")
     parser.add_argument("--wt-session",
                         help="our own pane's GUID, if WT_SESSION is unset")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -95,8 +99,46 @@ def config_from_args(args: argparse.Namespace) -> Config:
         "strip_trailing_punctuation": False if args.keep_punctuation else None,
         "dry_run": True if args.dry_run else None,
         "verbose": True if args.verbose else None,
+        "tab_status": False if args.no_tab_status else None,
     }
     return load(args.config, overrides=overrides)
+
+
+class LevelMeter:
+    """Under --verbose, one line a second: what the microphone actually hears.
+
+    Without it a muted headset and a broken pipeline look identical — nothing
+    at all is printed. Speech shows up as vad jumping towards 1.0; the
+    segmenter opens a phrase at threshold_start.
+    """
+
+    def __init__(self, sample_rate: int) -> None:
+        self._period = sample_rate          # samples per report
+        self._reset()
+
+    def _reset(self) -> None:
+        self._count = 0
+        self._sumsq = 0.0
+        self._peak = 0
+        self._vad_max = 0.0
+
+    def add(self, frame, probability: float) -> None:
+        samples = frame.astype("float64")
+        self._count += samples.size
+        self._sumsq += float((samples * samples).sum())
+        self._peak = max(self._peak, int(abs(samples).max()) if samples.size else 0)
+        self._vad_max = max(self._vad_max, probability)
+        if self._count >= self._period:
+            log.debug("mic  rms %s  peak %s  vad max %.2f",
+                      _dbfs((self._sumsq / self._count) ** 0.5), _dbfs(self._peak),
+                      self._vad_max)
+            self._reset()
+
+
+def _dbfs(value: float) -> str:
+    if value <= 0:
+        return "  -inf dB"
+    return f"{20 * math.log10(value / 32768):6.1f} dB"
 
 
 def segmenter_loop(
@@ -108,6 +150,7 @@ def segmenter_loop(
     stop: threading.Event,
 ) -> None:
     segmenter = Segmenter(cfg, backend)
+    meter = LevelMeter(cfg.sample_rate) if cfg.verbose else None
     while not stop.is_set():
         try:
             frame = frames.get(timeout=0.25)
@@ -115,6 +158,8 @@ def segmenter_loop(
             continue
 
         segment = segmenter.push(frame)
+        if meter is not None:
+            meter.add(frame, segmenter.last_probability)
         if segment is None:
             continue
         if not ready.is_set():
@@ -143,42 +188,58 @@ def hook_line() -> str:
 
 
 def print_hook() -> int:
-    print("Add this to your PowerShell profile so whisper-wt can tell which")
+    print("Add this to your PowerShell profile so whisper-win can tell which")
     print("pane you are working in:\n")
     print("    " + hook_line())
-    print("\nOr let it do that for you:  whisper-wt --install-hook")
+    print("\nOr let it do that for you:  whisper-win --install-hook")
     return 0
+
+
+def _profile_path(shell: str) -> Path | None:
+    import subprocess
+    try:
+        out = subprocess.run(
+            [shell, "-NoLogo", "-NoProfile", "-Command", "$PROFILE"],
+            capture_output=True, text=True, timeout=30, check=True,
+        ).stdout.strip()
+    except FileNotFoundError:
+        return None
+    except Exception as exc:                        # noqa: BLE001
+        print(f"could not ask {shell} where its profile lives: {exc}",
+              file=sys.stderr)
+        return None
+    return Path(out) if out else None
 
 
 def install_hook() -> int:
-    """Append the hook to the user's PowerShell profile, once."""
-    try:
-        import subprocess
-        profile = subprocess.run(
-            ["powershell.exe", "-NoLogo", "-NoProfile", "-Command", "$PROFILE"],
-            capture_output=True, text=True, timeout=30, check=True,
-        ).stdout.strip()
-    except Exception as exc:                        # noqa: BLE001
-        print(f"could not ask PowerShell where your profile lives: {exc}",
-              file=sys.stderr)
+    """Append the hook to the profile of every installed PowerShell, once.
+
+    Windows PowerShell 5.1 and PowerShell 7 use different profile files, and
+    a pane may run either, so both get the hook.
+    """
+    paths: list[Path] = []
+    for shell in ("powershell.exe", "pwsh.exe"):
+        path = _profile_path(shell)
+        if path is not None and path not in paths:
+            paths.append(path)
+    if not paths:
+        print("could not find any PowerShell profile", file=sys.stderr)
         return 2
 
-    path = Path(profile)
-    existing = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
-    if HOOK_MARKER in existing or hook_line() in existing:
-        print(f"already installed in {path}")
-        return 0
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(f"\n# {HOOK_MARKER}\n{hook_line()}\n")
-    print(f"installed in {path}")
+    for path in paths:
+        existing = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+        if HOOK_MARKER in existing or hook_line() in existing:
+            print(f"already installed in {path}")
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"\n# {HOOK_MARKER}\n{hook_line()}\n")
+        print(f"installed in {path}")
     print("Open a new Windows Terminal pane for it to take effect.")
     return 0
 
-
 def banner(cfg: Config, own: str | None) -> None:
-    log.info("whisper-wt: language=%s vad=%s silence=%dms model=%s",
+    log.info("whisper-win: language=%s vad=%s silence=%dms model=%s",
              cfg.language, cfg.vad, cfg.silence_ms, cfg.model)
     log.info("gpu=%d compute=%s beam=%d delivery=%s",
              cfg.gpu_index, cfg.compute_type, cfg.beam_size, cfg.delivery)
@@ -195,7 +256,8 @@ def banner(cfg: Config, own: str | None) -> None:
 
 async def amain(cfg: Config, threads: list[threading.Thread], stop: threading.Event,
                 ready: threading.Event, frames: queue.Queue, segments: queue.Queue,
-                backend: vad.VadBackend, own: str | None) -> None:
+                backend: vad.VadBackend, own: str | None,
+                streaming: threading.Event, tab: TabStatus) -> None:
     loop = asyncio.get_running_loop()
     results: asyncio.Queue = asyncio.Queue()
 
@@ -213,6 +275,7 @@ async def amain(cfg: Config, threads: list[threading.Thread], stop: threading.Ev
         frames=frames,
         stop=stop,
         host_api=cfg.host_api,
+        streaming=streaming,
     )
     transcriber = Transcriber(cfg, segments=segments, emit=emit, ready=ready, stop=stop)
 
@@ -222,6 +285,8 @@ async def amain(cfg: Config, threads: list[threading.Thread], stop: threading.Ev
                          args=(cfg, backend, frames, segments, ready, stop),
                          name="segmenter", daemon=True),
         threading.Thread(target=transcriber.run, name="asr", daemon=True),
+        threading.Thread(target=tab.watch, args=(ready, streaming, stop),
+                         name="tab-status", daemon=True),
     ])
     for thread in threads:
         thread.start()
@@ -270,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         stream=sys.stdout,
     )
     # --verbose means "more from us", not "everything from asyncio and urllib3".
-    logging.getLogger("whisper_wt").setLevel(
+    logging.getLogger("whisper_win").setLevel(
         logging.DEBUG if cfg.verbose else logging.INFO)
     for noisy in ("httpx", "httpcore", "urllib3", "asyncio",
                   "huggingface_hub", "filelock",
@@ -300,15 +365,20 @@ def main(argv: list[str] | None = None) -> int:
     frames: queue.Queue = queue.Queue(maxsize=FRAME_QUEUE_SIZE)
     segments: queue.Queue = queue.Queue(maxsize=cfg.asr_queue_size)
     threads: list[threading.Thread] = []
+    streaming = threading.Event()
+    tab = TabStatus(enabled=cfg.tab_status, dry_run=cfg.dry_run)
+    tab.set(ready=False)
 
     try:
-        asyncio.run(amain(cfg, threads, stop, ready, frames, segments, backend, own))
+        asyncio.run(amain(cfg, threads, stop, ready, frames, segments, backend, own,
+                          streaming, tab))
     except KeyboardInterrupt:
         log.info("stopping")
     finally:
         stop.set()
         for thread in threads:
             thread.join(timeout=3.0)
+        tab.close()
         # The microphone is released when the audio thread leaves its stream.
         log.info("microphone released")
     return 0

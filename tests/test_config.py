@@ -9,7 +9,7 @@ else's machine, on their second day.
 
 import pytest
 
-from whisper_wt.config import Config, load
+from whisper_win.config import Config, load
 
 CYRILLIC_CONFIG = """
 language = "ru"
@@ -29,8 +29,8 @@ def clean_environment(monkeypatch):
     run on.
     """
     for field in [f.upper() for f in Config.__dataclass_fields__]:
-        monkeypatch.delenv(f"WHISPER_WT_{field}", raising=False)
-    monkeypatch.setattr("whisper_wt.config.CONFIG_PATHS", ())
+        monkeypatch.delenv(f"whisper_win_{field}", raising=False)
+    monkeypatch.setattr("whisper_win.config.CONFIG_PATHS", ())
 
 
 def write(tmp_path, body, name="config.toml"):
@@ -57,12 +57,12 @@ def test_the_prompt_is_not_silently_mojibaked(tmp_path):
 
 # --- precedence -----------------------------------------------------------
 def test_env_beats_the_file(tmp_path, monkeypatch):
-    monkeypatch.setenv("WHISPER_WT_SILENCE_MS", "750")
+    monkeypatch.setenv("whisper_win_SILENCE_MS", "750")
     assert load(write(tmp_path, CYRILLIC_CONFIG)).silence_ms == 750
 
 
 def test_overrides_beat_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("WHISPER_WT_SILENCE_MS", "750")
+    monkeypatch.setenv("whisper_win_SILENCE_MS", "750")
     cfg = load(write(tmp_path, CYRILLIC_CONFIG), overrides={"silence_ms": 900})
     assert cfg.silence_ms == 900
 
@@ -75,19 +75,19 @@ def test_a_none_override_does_not_erase_the_file_value(tmp_path):
 
 # --- coercion -------------------------------------------------------------
 def test_tuple_fields_come_from_a_comma_separated_env(monkeypatch):
-    monkeypatch.setenv("WHISPER_WT_BLOCKLIST_EXTRA", "one, two ,three")
+    monkeypatch.setenv("whisper_win_BLOCKLIST_EXTRA", "one, two ,three")
     assert load(None).blocklist_extra == ("one", "two", "three")
 
 
 def test_booleans_accept_words_not_just_digits(monkeypatch):
-    monkeypatch.setenv("WHISPER_WT_VERBOSE", "yes")
+    monkeypatch.setenv("whisper_win_VERBOSE", "yes")
     assert load(None).verbose is True
-    monkeypatch.setenv("WHISPER_WT_VERBOSE", "off")
+    monkeypatch.setenv("whisper_win_VERBOSE", "off")
     assert load(None).verbose is False
 
 
 def test_a_nonsense_boolean_is_rejected(monkeypatch):
-    monkeypatch.setenv("WHISPER_WT_VERBOSE", "maybe")
+    monkeypatch.setenv("whisper_win_VERBOSE", "maybe")
     with pytest.raises(ValueError, match="boolean"):
         load(None)
 
@@ -95,7 +95,7 @@ def test_a_nonsense_boolean_is_rejected(monkeypatch):
 def test_str_or_none_fields_survive_having_no_default_type(monkeypatch):
     # cudnn_dir defaults to None, so the loader cannot read its type off the
     # default and falls back to str.
-    monkeypatch.setenv("WHISPER_WT_CUDNN_DIR", r"C:\cudnn\bin")
+    monkeypatch.setenv("whisper_win_CUDNN_DIR", r"C:\cudnn\bin")
     assert load(None).cudnn_dir == r"C:\cudnn\bin"
 
 

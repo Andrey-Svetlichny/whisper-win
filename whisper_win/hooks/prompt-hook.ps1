@@ -1,5 +1,5 @@
-# --- whisper-wt shell hook -------------------------------------------------
-# Tells whisper-wt which pane you are working in. Windows Terminal raises no
+# --- whisper-win shell hook -------------------------------------------------
+# Tells whisper-win which pane you are working in. Windows Terminal raises no
 # pane-focus event, so the shells report for themselves: this stamps a small
 # file whenever a prompt is drawn and whenever a command starts.
 #
@@ -10,7 +10,7 @@
 function global:__WhisperWtStamp {
     if (-not $env:WT_SESSION) { return }   # not a Windows Terminal pane
     try {
-        $dir = Join-Path $env:LOCALAPPDATA 'whisper-wt\sessions'
+        $dir = Join-Path $env:LOCALAPPDATA 'whisper-win\sessions'
         if (-not (Test-Path -LiteralPath $dir)) {
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
         }
@@ -57,4 +57,4 @@ if (Get-Module PSReadLine) {
         else { [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine() }
     }
 }
-# --- end whisper-wt shell hook ---------------------------------------------
+# --- end whisper-win shell hook ---------------------------------------------

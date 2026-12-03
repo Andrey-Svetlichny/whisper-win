@@ -38,7 +38,11 @@ import sounddevice as sd
 log = logging.getLogger(__name__)
 
 # A revoked microphone grant does not raise — it yields digital silence forever.
-SILENCE_WARN_S = 60.0
+# A muted headset is nearly the same: a Poly/Plantronics headset in Mute sends
+# exact zeros or a hiss far below speech, never an error. So "silent" means a
+# peak below NEAR_SILENCE_PEAK (about -50 dBFS), not only exact zeros.
+SILENCE_WARN_S = 20.0
+NEAR_SILENCE_PEAK = 100
 
 # The host API everything below is resolved against.
 HOST_API = "Windows WASAPI"
@@ -117,6 +121,15 @@ def _extra_settings(index: int):
     return sd.WasapiSettings(exclusive=False, auto_convert=False)
 
 
+def to_mono(block: np.ndarray) -> np.ndarray:
+    """(n, channels) int16 -> (n,) int16, averaging the channels."""
+    if block.ndim == 1:
+        return block
+    if block.shape[1] == 1:
+        return block[:, 0]
+    return block.astype(np.int32).mean(axis=1).round().astype(np.int16)
+
+
 class AudioSource:
     """Pushes fixed-size int16 frames onto `frames` until `stop` is set."""
 
@@ -129,6 +142,7 @@ class AudioSource:
         frames: queue.Queue,
         stop: threading.Event,
         host_api: str = HOST_API,
+        streaming: threading.Event | None = None,
     ) -> None:
         self._device_name = device
         self._sample_rate = sample_rate
@@ -136,6 +150,7 @@ class AudioSource:
         self._frames = frames
         self._stop = stop
         self._host_api = host_api
+        self._streaming = streaming     # set while the input stream is open
         self.overflows = 0
         self.reopens = 0
         self._silent_since: float | None = None
@@ -160,41 +175,57 @@ class AudioSource:
         index = resolve_device(self._device_name, self._host_api)
         native_rate, read_samples, up, down, extra = self._plan(index)
         info = sd.query_devices(index)
+        channels = max(1, int(info["max_input_channels"]))
 
         log.info(
-            "microphone: [%s] %s on %s at %d Hz%s",
-            index, info["name"], self._host_api, native_rate,
+            "microphone: [%s] %s on %s at %d Hz, %d ch%s",
+            index, info["name"], self._host_api, native_rate, channels,
             "" if up == down else f" -> {self._sample_rate} Hz (resampling {up}/{down})",
         )
 
+        # The stream is opened with the device's own channel count and the
+        # default (not "low") latency. Measured on a Plantronics BT600 under
+        # WASAPI shared mode: channels=1 with latency="low" delivered audio at
+        # the right level but with the voice destroyed (Silero <= 0.39, whisper
+        # hallucinating "Thank you."), while channels=2 at the default latency,
+        # same headset state, a minute later, gave Silero 1.00 and a clean
+        # transcript. Which of the two was at fault was not isolated; both are
+        # changed. The extra buffering costs tens of ms against a 500 ms
+        # end-of-phrase pause.
         with sd.InputStream(
             device=index,
-            channels=1,
+            channels=channels,
             samplerate=native_rate,
             dtype="int16",
             blocksize=read_samples,
-            latency="low",
             extra_settings=extra,
         ) as stream:
-            while not self._stop.is_set():
-                block, overflowed = stream.read(read_samples)
-                if overflowed:
-                    self.overflows += 1
-                    if self.overflows % 50 == 1:
-                        log.warning("PortAudio input overflow (%d so far)", self.overflows)
+            if self._streaming is not None:
+                self._streaming.set()
+            try:
+                while not self._stop.is_set():
+                    block, overflowed = stream.read(read_samples)
+                    if overflowed:
+                        self.overflows += 1
+                        if self.overflows % 50 == 1:
+                            log.warning("PortAudio input overflow (%d so far)",
+                                        self.overflows)
 
-                frame = block[:, 0]
-                if up != down:
-                    frame = self._resample(frame.astype(np.float32), up, down)
-                    frame = np.clip(frame, -32768, 32767).astype(np.int16)
-                    frame = self._fit(frame)
+                    frame = to_mono(block)
+                    if up != down:
+                        frame = self._resample(frame.astype(np.float32), up, down)
+                        frame = np.clip(frame, -32768, 32767).astype(np.int16)
+                        frame = self._fit(frame)
 
-                self._watch_for_silence(frame)
-                try:
-                    self._frames.put_nowait(frame)
-                except queue.Full:
-                    # The segmenter is wedged; dropping is better than growing.
-                    log.warning("frame queue full, dropping audio")
+                    self._watch_for_silence(frame)
+                    try:
+                        self._frames.put_nowait(frame)
+                    except queue.Full:
+                        # The segmenter is wedged; dropping is better than growing.
+                        log.warning("frame queue full, dropping audio")
+            finally:
+                if self._streaming is not None:
+                    self._streaming.clear()
 
     @staticmethod
     def _resampler():
@@ -233,7 +264,7 @@ class AudioSource:
         return np.concatenate([frame, pad])
 
     def _watch_for_silence(self, frame: np.ndarray) -> None:
-        if np.any(frame):
+        if frame.size and int(np.abs(frame.astype(np.int32)).max()) >= NEAR_SILENCE_PEAK:
             self._silent_since = None
             return
         now = time.monotonic()
@@ -241,9 +272,11 @@ class AudioSource:
             self._silent_since = now
         elif now - self._silent_since > SILENCE_WARN_S:
             log.warning(
-                "digital silence for %.0fs — check Settings > Privacy & security > "
-                "Microphone (a revoked grant yields zeros, not an error), and that "
-                "the microphone is not muted in hardware, which looks identical",
+                "microphone is (nearly) silent for %.0fs — is the headset muted? "
+                "(Poly/Plantronics: the Mute button mutes only while a program has "
+                "the mic open; otherwise it toggles Open Mic.) Also check "
+                "Settings > Privacy & security > Microphone, where a revoked grant "
+                "yields zeros rather than an error",
                 now - self._silent_since,
             )
             self._silent_since = now
