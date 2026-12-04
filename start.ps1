@@ -4,6 +4,7 @@
 #   .\start.ps1 --dry-run -v        log what would be typed, touch nothing
 #   .\start.ps1 --language ru       pin the language
 #   .\start.ps1 --install-hook      add the prompt hook to $PROFILE
+#   .\start.ps1 --install-profile   add a 'Whisper' Windows Terminal profile (mic icon)
 #
 # Any flag is passed straight to `python -m whisper_win`.
 
@@ -19,7 +20,7 @@ if (-not (Test-Path -LiteralPath $python)) {
 }
 
 # Without the prompt hook no pane can ever be targeted. Warn, don't block.
-$hookFlags = @('--install-hook', '--print-hook')
+$hookFlags = @('--install-hook', '--print-hook', '--install-profile')
 if (-not ($args | Where-Object { $hookFlags -contains $_ })) {
     $hook = Join-Path $PSScriptRoot 'whisper_win\hooks\prompt-hook.ps1'
     $profileText = ''

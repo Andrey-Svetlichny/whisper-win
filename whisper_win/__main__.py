@@ -36,6 +36,7 @@ from .audio_source import AudioSource, describe_devices
 from .config import COMPUTE_TYPES, LANGUAGES, VAD_BACKENDS, Config, load
 from .segmenter import Segmenter
 from .tab_status import TabStatus
+from .wt_profile import install_profile
 from .wt_sink import ConsoleSink, DryRunSink, ForegroundSink, own_session_id
 
 log = logging.getLogger("whisper_win")
@@ -59,6 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="print the PowerShell profile line and exit")
     parser.add_argument("--install-hook", action="store_true",
                         help="append that line to your PowerShell profile")
+    parser.add_argument("--install-profile", action="store_true",
+                        help="add a 'Whisper' Windows Terminal profile with a mic icon")
     parser.add_argument("--language", choices=LANGUAGES,
                         help="recognition language (default: auto)")
     parser.add_argument("--model", help="faster-whisper model repo or local path")
@@ -78,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dry-run", action="store_true",
                         help="print what would be typed; never touch a pane")
     parser.add_argument("--no-tab-status", action="store_true",
-                        help="do not show the status dot in the Windows Terminal tab title")
+                        help="do not show the status colour in the Windows Terminal tab")
     parser.add_argument("--wt-session",
                         help="our own pane's GUID, if WT_SESSION is unset")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -318,6 +321,8 @@ def main(argv: list[str] | None = None) -> int:
         return print_hook()
     if args.install_hook:
         return install_hook()
+    if args.install_profile:
+        return install_profile()
     if args.list_devices:
         print(describe_devices())
         return 0

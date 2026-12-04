@@ -99,7 +99,7 @@ class Config:
     cublas_dir: str | None = None
     dry_run: bool = False
     verbose: bool = False
-    tab_status: bool = True                # status dot in the WT tab title
+    tab_status: bool = True                # status colour in the WT tab
 
     def __post_init__(self) -> None:
         if self.language not in LANGUAGES:
