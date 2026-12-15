@@ -13,7 +13,7 @@ class FakeTty(io.StringIO):
 
 def emitted(state):
     r, g, b = state.color[1:3], state.color[3:5], state.color[5:7]
-    return f"\x1b]2;{state.title}\x07\x1b]4;264;rgb:{r}/{g}/{b}\x07"
+    return f"\x1b]2;{state.title}\x07"
 
 
 def test_not_a_tty_writes_nothing():
@@ -24,7 +24,7 @@ def test_not_a_tty_writes_nothing():
     assert out.getvalue() == ""
 
 
-def test_states_set_title_and_tab_colour_only_on_change():
+def test_states_set_title_only_on_change():
     out = FakeTty()
     tab = TabStatus(stream=out)
     tab.set(ready=False)
@@ -32,7 +32,8 @@ def test_states_set_title_and_tab_colour_only_on_change():
     tab.set(True, True)
     tab.set(True, False)
     assert out.getvalue() == emitted(INITIALIZING) + emitted(ACTIVE) + emitted(ERROR)
-    assert ACTIVE.title == ERROR.title == "Whisper"
+    assert ACTIVE.title == "🟢 Whisper"
+    assert ERROR.title == "🔴 Whisper"
 
 
 def test_dry_run_state():
@@ -41,12 +42,12 @@ def test_dry_run_state():
     assert out.getvalue() == emitted(DRY_RUN)
 
 
-def test_close_restores_tab_colour_and_title():
+def test_close_clears_title():
     out = FakeTty()
     tab = TabStatus(stream=out)
     tab.set(True)
     tab.close()
-    assert out.getvalue().endswith("\x1b]104;264\x07\x1b]2;\x07")
+    assert out.getvalue().endswith("\x1b]2;\x07")
 
 
 def test_watch_follows_events():

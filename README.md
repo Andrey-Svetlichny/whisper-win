@@ -81,14 +81,13 @@ prompt hook is missing from your profile. It never types into its own pane. Usef
 | `--language ru` | pin the language, which also removes an encoder pass |
 | `--no-enter` | ignore the keyword; never press Return |
 | `-v` | log the metrics behind every accept and drop |
-| `--no-tab-status` | do not colour the tab by status |
+| `--no-tab-status` | do not show the status circle in the tab title |
 | `--install-profile` | add a **Whisper** Windows Terminal profile with a mic icon |
 
-The daemon's own tab is coloured by state: **amber** "Whisper initializing" while
-the model loads, **green** "Whisper" once the model is loaded and the microphone
-is open — speak and it will be typed — and **red** "Whisper" if the microphone is
-lost; a dry run shows green "Whisper dry-run". The colour needs a recent Windows
-Terminal (1.22+); older versions only show the title. If the shell prompt keeps
+The daemon's tab title starts with a status circle: 🟡 "Whisper initializing" while
+the model loads, 🟢 "Whisper" once the model is loaded and the microphone
+is open — speak and it will be typed — and 🔴 "Whisper" if the microphone is
+lost; a dry run shows 🟢 "Whisper dry-run". If the shell prompt keeps
 overwriting the title, set `suppressApplicationTitle` on that profile.
 
 `--install-profile` writes a settings fragment to

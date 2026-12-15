@@ -154,6 +154,7 @@ class AudioSource:
         self.overflows = 0
         self.reopens = 0
         self._silent_since: float | None = None
+        self._silence_warned = False
         self._resample = None       # set by _plan when the device refuses 16 kHz
 
     def run(self) -> None:
@@ -266,11 +267,13 @@ class AudioSource:
     def _watch_for_silence(self, frame: np.ndarray) -> None:
         if frame.size and int(np.abs(frame.astype(np.int32)).max()) >= NEAR_SILENCE_PEAK:
             self._silent_since = None
+            self._silence_warned = False
             return
         now = time.monotonic()
         if self._silent_since is None:
             self._silent_since = now
-        elif now - self._silent_since > SILENCE_WARN_S:
+        elif not self._silence_warned and now - self._silent_since > SILENCE_WARN_S:
+            self._silence_warned = True
             log.warning(
                 "microphone is (nearly) silent for %.0fs — is the headset muted? "
                 "(Poly/Plantronics: the Mute button mutes only while a program has "
@@ -279,4 +282,3 @@ class AudioSource:
                 "yields zeros rather than an error",
                 now - self._silent_since,
             )
-            self._silent_since = now
