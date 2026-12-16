@@ -132,3 +132,21 @@ def test_english_gets_no_russian_prompt():
 
 def test_an_empty_prompt_means_no_prompt():
     assert Config(initial_prompt="").prompt is None
+
+
+def test_prose_prompt_keeps_explicit_overrides():
+    assert Config(dictation_mode="prose", initial_prompt="Custom.").prompt == "Custom."
+    assert Config(dictation_mode="prose", initial_prompt="").prompt is None
+
+
+def test_vocabulary_keeps_spelling_and_order(tmp_path, monkeypatch):
+    path = write(tmp_path, 'vocabulary = [" Северный Контур ", "СКБ", "Northwind Labs", "СКБ"]')
+    assert load(path).vocabulary == ("Северный Контур", "СКБ", "Northwind Labs")
+    monkeypatch.setenv("whisper_win_VOCABULARY", "Acme, Имя")
+    assert load(path).vocabulary == ("Acme", "Имя")
+
+
+@pytest.mark.parametrize("value", ['"Acme"', '[1]', '["  "]', r'["First\nSecond"]'])
+def test_invalid_vocabulary_is_rejected(tmp_path, value):
+    with pytest.raises(ValueError, match="vocabulary"):
+        load(write(tmp_path, f"vocabulary = {value}"))

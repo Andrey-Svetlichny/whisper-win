@@ -165,6 +165,14 @@ class TargetTracker:
             return None
 
 
+def _delivery_text(cfg: Config, utterance: textlib.Utterance) -> str:
+    text = utterance.text
+    if cfg.prose and cfg.join_with_space and text and not utterance.send_enter:
+        # Leave room for the separator within the console safety limit.
+        return text[:textlib.MAX_LEN - 1].rstrip(" ") + " "
+    return text
+
+
 class ConsoleSink:
     """Types into the target pane's console input buffer."""
 
@@ -201,8 +209,8 @@ class ConsoleSink:
                         "installed (whisper-win --print-hook)")
             return
 
-        text = utterance.text
-        if text and self._should_join(session.wt_session):
+        text = _delivery_text(self._cfg, utterance)
+        if text and not self._cfg.prose and self._should_join(session.wt_session):
             text = " " + text
         if text and not textlib.is_console_safe(text):
             log.error("refusing to send unsafe text: %r", text)
@@ -254,16 +262,17 @@ class ForegroundSink:
         while True:
             recognition = await results.get()
             utterance = recognition.utterance
+            text = _delivery_text(self._cfg, utterance)
             try:
                 await asyncio.to_thread(
                     injectorlib.send_foreground,
-                    utterance.text, enter=utterance.send_enter)
+                    text, enter=utterance.send_enter)
             except asyncio.CancelledError:
                 raise
             except (OSError, ValueError) as exc:
-                log.warning("dropped %r: %s", utterance.text, exc)
+                log.warning("dropped %r: %s", text, exc)
                 continue
-            log.info("%s%s [%s]", utterance.text,
+            log.info("%s%s [%s]", text,
                      " ⏎" if utterance.send_enter else "", recognition.language)
 
 
@@ -272,17 +281,22 @@ class DryRunSink:
 
     def __init__(self, cfg: Config, own: str | None, *,
                  directory: Path | None = None) -> None:
+        self._cfg = cfg
         self._tracker = TargetTracker(own, directory=directory)
 
     async def run(self, results: asyncio.Queue) -> None:
         while True:
             recognition = await results.get()
             utterance = recognition.utterance
-            session = self._tracker.target()
-            where = f"pane {session.wt_session[:8]} (pid {session.pid})" if session \
-                else "no target pane"
+            text = _delivery_text(self._cfg, utterance)
+            if self._cfg.delivery == "foreground":
+                where = "focused pane"
+            else:
+                session = self._tracker.target()
+                where = f"pane {session.wt_session[:8]} (pid {session.pid})" if session \
+                    else "no target pane"
             log.info("[dry run -> %s] %s%s [%s, %.0f ms speech, %.2fs]",
-                     where, utterance.text or "",
+                     where, repr(text) if self._cfg.prose and text else text,
                      " ⏎" if utterance.send_enter else "",
                      recognition.language, recognition.speech_ms, recognition.latency_s)
 

@@ -79,6 +79,7 @@ prompt hook is missing from your profile. It never types into its own pane. Usef
 | `--dry-run` | log what would be typed, touch nothing |
 | `--list-devices` | show input devices, by name |
 | `--language ru` | pin the language, which also removes an encoder pass |
+| `--prose` | dictate ordinary text with punctuation and a space after each phrase |
 | `--no-enter` | ignore the keyword; never press Return |
 | `-v` | log the metrics behind every accept and drop |
 | `--no-tab-status` | do not show the status circle in the tab title |
@@ -95,6 +96,30 @@ overwriting the title, set `suppressApplicationTitle` on that profile.
 **Whisper** profile that runs `start.ps1` with a microphone icon
 (`whisper_win\assets\whisper.png`) instead of the PowerShell one. Restart Windows
 Terminal and open a tab with that profile; re-run the flag if you move the repository.
+
+### Ordinary text and vocabulary
+
+Run `.\start.ps1 --prose`, or set `dictation_mode = "prose"` in your config, to
+dictate prose instead of commands. Whisper predicts punctuation from the speech;
+pauses do not automatically become periods. Prose mode keeps the punctuation
+and types one space after each phrase so the next phrase can continue the same
+line even after a long pause or a restart. Set `join_with_space = false` if you
+do not want that space. The default command mode still strips dangling
+punctuation unless you pass `--keep-punctuation`. Saying “Roger” on its own
+still presses Enter in either mode, unless you use `--no-enter`.
+
+Add company names, people, and acronyms to the UTF-8 TOML config, for example
+in `%APPDATA%\whisper-win\config.toml` (a repository-local `config.toml` takes
+precedence):
+
+```toml
+vocabulary = ["Северный Контур", "Northwind Labs", "СКБ"]
+```
+
+Save and restart dictation to load the list. The terms hint at preferred
+spellings in either mode; they do not force replacements. Put the most important
+terms first, since an oversized list uses only the entries that fit the model's
+prompt budget and logs a warning.
 
 ## How it works
 

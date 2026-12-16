@@ -21,6 +21,7 @@ COMPUTE_TYPES = ("float16", "int8_float16", "int8", "float32")
 # synthesizes keystrokes into whichever pane Windows Terminal has focused — only
 # sane with a single pane, and it cannot honour a target, so it stays opt-in.
 DELIVERY_MODES = ("console", "foreground")
+DICTATION_MODES = ("commands", "prose")
 
 
 def _appdata() -> Path:
@@ -43,6 +44,11 @@ DEFAULT_PROMPT = (
     "cat, Get-ChildItem."
 )
 
+PROSE_PROMPTS = {
+    "ru": "Когда закончим обсуждение, запишем итог. Что сделаем дальше?",
+    "en": "When the discussion ends, we'll write a summary. What should we do next?",
+}
+
 
 @dataclass
 class Config:
@@ -51,7 +57,8 @@ class Config:
     # Pinned rather than the "large-v3-turbo" alias: faster-whisper resolves that
     # through its own _MODELS table, and this is the conversion we tested against.
     model: str = "deepdml/faster-whisper-large-v3-turbo-ct2"
-    initial_prompt: str | None = None      # None -> DEFAULT_PROMPT unless language == "en"
+    initial_prompt: str | None = None      # None -> a default prompt for the selected mode
+    vocabulary: tuple[str, ...] = ()
     compute_type: str = "float16"
     gpu_index: int = 0
     # Greedy, like the Mac version. Beam search shifts avg_logprob, which would
@@ -82,12 +89,13 @@ class Config:
     max_utterance_ms: int = 20_000         # whisper's window is 30 s
 
     # --- keyword and output -------------------------------------------------
+    dictation_mode: str = "commands"       # commands | prose
     # "Roger" is said as a phrase of its own, after reading what was typed.
     keyword_enter: bool = True             # the keyword presses Return
     keyword_extra: tuple[str, ...] = ()    # extra spellings, tuned after real use
     strip_trailing_punctuation: bool = True
     join_with_space: bool = True
-    join_window_s: float = 8.0             # how recent counts as "same sentence"
+    join_window_s: float = 8.0             # command mode: how recent counts as the same line
     delivery: str = "console"              # console | foreground
 
     # --- plumbing -----------------------------------------------------------
@@ -112,6 +120,15 @@ class Config:
         if self.delivery not in DELIVERY_MODES:
             raise ValueError(
                 f"delivery must be one of {DELIVERY_MODES}, got {self.delivery!r}")
+        if self.dictation_mode not in DICTATION_MODES:
+            raise ValueError(
+                f"dictation_mode must be one of {DICTATION_MODES}, got {self.dictation_mode!r}")
+        if not isinstance(self.vocabulary, tuple):
+            raise ValueError("vocabulary must be an array of strings")
+        for i, term in enumerate(self.vocabulary, start=1):
+            if not isinstance(term, str) or not term.strip() or not term.isprintable():
+                raise ValueError(f"vocabulary entry {i} must be a non-empty printable string")
+        self.vocabulary = tuple(dict.fromkeys(term.strip() for term in self.vocabulary))
         if self.beam_size < 1:
             raise ValueError(f"beam_size must be at least 1, got {self.beam_size}")
         if not 0 < self.threshold_continue <= self.threshold_start <= 1:
@@ -126,9 +143,17 @@ class Config:
         return None if self.language == "auto" else self.language
 
     @property
+    def prose(self) -> bool:
+        return self.dictation_mode == "prose"
+
+    @property
     def prompt(self) -> str | None:
         if self.initial_prompt is not None:
             return self.initial_prompt or None
+        if self.prose:
+            if self.language == "auto":
+                return " ".join(PROSE_PROMPTS.values())
+            return PROSE_PROMPTS[self.language]
         return None if self.language == "en" else DEFAULT_PROMPT
 
     def frames_for_ms(self, ms: float, frame_samples: int) -> int:
@@ -188,7 +213,7 @@ def load(path: Path | None = None, overrides: dict | None = None) -> Config:
             data[name] = value
 
     # TOML has no tuple type, so a list in the file has to become one here.
-    for name in ("blocklist_extra", "keyword_extra"):
+    for name in ("blocklist_extra", "keyword_extra", "vocabulary"):
         if isinstance(data.get(name), list):
             data[name] = tuple(data[name])
 

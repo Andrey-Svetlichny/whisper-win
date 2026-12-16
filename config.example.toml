@@ -13,9 +13,10 @@ gpu_index = 0
 beam_size = 1              # 1 is greedy; the acceptance thresholds assume it
 sticky_language = true     # reuse a detected language for short phrases
 
-# Nudges whisper to spell tool names in Latin rather than transliterating them.
-# Unset it (or set it to "") to send no prompt at all.
+# Override the prompt selected for the dictation mode. Set it to "" to disable it.
 # initial_prompt = "Терминальные команды: git commit, winget install, wsl."
+# Hint preferred spellings, in order of importance. Example: ["Северный Контур", "Northwind Labs"]
+vocabulary = []
 
 # --- audio input -----------------------------------------------------------
 # A name substring, never an index: indices renumber whenever anything is
@@ -37,11 +38,12 @@ min_speech_ratio = 0.25
 max_utterance_ms = 20000
 
 # --- keyword and output ----------------------------------------------------
+dictation_mode = "commands"  # commands | prose; --prose selects ordinary text
 keyword_enter = true       # saying "Roger" alone presses Return
 keyword_extra = []         # extra spellings, once you hear how it mishears you
-strip_trailing_punctuation = true
-join_with_space = true
-join_window_s = 8.0
+strip_trailing_punctuation = true  # commands only
+join_with_space = true     # prose inserts one space after each phrase
+join_window_s = 8.0        # commands only
 delivery = "console"       # console | foreground -- see the README before changing
 
 # --- plumbing --------------------------------------------------------------

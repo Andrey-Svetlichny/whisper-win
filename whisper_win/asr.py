@@ -25,12 +25,16 @@ import queue
 import threading
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from . import text as textlib
 from .config import Config
 from .segmenter import Segment
+
+if TYPE_CHECKING:
+    from faster_whisper import WhisperModel
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +65,7 @@ def accept(
     speech_ms: float,
     *,
     blocklist_extra: frozenset[str] = frozenset(),
+    prose: bool = False,
 ) -> tuple[str, str | None]:
     """Return (text, reason_to_drop). A reason of None means keep it.
 
@@ -80,7 +85,8 @@ def accept(
     if not kept:
         return "", "every segment looks like silence"
 
-    text = textlib.normalize("".join(s.text for s in kept))
+    parts = (s.text for s in kept)
+    text = textlib.normalize(textlib.join_prose_segments(parts) if prose else "".join(parts))
 
     weights = [max(s.end - s.start, 1e-3) for s in kept]
     mean_logprob = sum(s.avg_logprob * w for s, w in zip(kept, weights)) / sum(weights)
@@ -124,6 +130,7 @@ class Transcriber:
         self._ready = ready
         self._stop = stop
         self._model = None
+        self._hotwords: str | None = None
         self._sticky_language: str | None = None
         self._blocklist_extra = frozenset(
             textlib.compare_key(s) for s in cfg.blocklist_extra
@@ -139,7 +146,7 @@ class Transcriber:
         # tests never loads a GPU library.
         from faster_whisper import WhisperModel
 
-        self._model = WhisperModel(
+        model = WhisperModel(
             self._cfg.model,
             device="cuda",
             device_index=self._cfg.gpu_index,
@@ -147,6 +154,8 @@ class Transcriber:
             num_workers=1,          # one owning thread, so one worker
             cpu_threads=0,          # only consulted by the CPU backend
         )
+        self._hotwords = self._vocabulary_hint(model)
+        self._model = model
         self._warmup()
 
         while not self._stop.is_set():
@@ -162,6 +171,36 @@ class Transcriber:
                 log.exception("transcription failed; continuing")
 
     # -- internals ----------------------------------------------------------
+    def _vocabulary_hint(self, model: WhisperModel) -> str | None:
+        terms = self._cfg.vocabulary
+        if not terms:
+            return None
+
+        def tokens(value: str) -> int:
+            return len(model.hf_tokenizer.encode(" " + value.strip(), add_special_tokens=False).ids)
+
+        # faster-whisper budgets up to half the context for each hint separately.
+        # Share that half so an initial prompt and hotwords leave room to decode.
+        budget = model.max_length // 2 - 1
+        prompt = self._cfg.prompt
+        if prompt:
+            budget -= tokens(prompt)
+        hint = ", ".join(terms)
+        if tokens(hint) <= budget:
+            return hint
+
+        hint = ""
+        count = 0
+        for term in terms:
+            candidate = f"{hint}, {term}" if hint else term
+            if tokens(candidate) > budget:
+                break
+            hint = candidate
+            count += 1
+        log.warning("vocabulary exceeds the model's prompt budget; using %d of %d entries "
+                    "(shorten vocabulary or initial_prompt)", count, len(terms))
+        return hint or None
+
     def _warmup(self) -> None:
         started = time.monotonic()
         log.info("loading %s (first run reads ~1.6 GB from the model cache)",
@@ -191,6 +230,7 @@ class Transcriber:
             log_prob_threshold=None,
             compression_ratio_threshold=COMPRESSION_RATIO,
             initial_prompt=self._cfg.prompt,
+            hotwords=self._hotwords,
             word_timestamps=False,
             without_timestamps=False,       # accept() duration-weights on start/end
             # Our segmenter has already cut the phrase, and faster-whisper's own
@@ -219,7 +259,8 @@ class Transcriber:
         detected = info.language
 
         raw, reason = accept(
-            segments, segment.speech_ms, blocklist_extra=self._blocklist_extra)
+            segments, segment.speech_ms, blocklist_extra=self._blocklist_extra,
+            prose=self._cfg.prose)
         if reason:
             self.dropped += 1
             log.info("dropped (%s): %r [%s p=%.2f, %.0f ms speech, %.2fs]",
@@ -229,7 +270,7 @@ class Transcriber:
 
         utterance = textlib.parse(
             raw,
-            strip_punctuation=self._cfg.strip_trailing_punctuation,
+            strip_punctuation=self._cfg.strip_trailing_punctuation and not self._cfg.prose,
             extra_keywords=self._keyword_extra,
         )
         if utterance.send_enter and not self._cfg.keyword_enter:

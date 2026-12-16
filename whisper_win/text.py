@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 # Longest string we are willing to type into a shell.
@@ -46,9 +47,25 @@ _PUNCT_MAP = {
 }
 _PUNCT_RE = re.compile("|".join(map(re.escape, _PUNCT_MAP)))
 
-# Trailing punctuation, stripped only when we are about to press Enter. The
-# lookbehind matters: "cd .." must keep its dots, while "эхо привет." must not.
+# Command mode strips dangling punctuation, but "cd .." must keep its dots.
 _TRAILING_PUNCT_RE = re.compile(r"(?<=\w)[.!?…。！？,;:]+\s*$")
+
+
+def join_prose_segments(parts: Iterable[str]) -> str:
+    """Keep the model's spacing and fill gaps between adjacent words."""
+    chunks: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        if chunks and part[0].isalnum():
+            previous = chunks[-1]
+            end = previous[-1]
+            decimal = (end in ".," and len(previous) > 1 and previous[-2].isdigit()
+                       and part[0].isdigit())
+            if not decimal and (end.isalnum() or end in ".!?…。！？,;:»”)]}"):
+                chunks.append(" ")
+        chunks.append(part)
+    return "".join(chunks)
 
 
 def normalize(raw: str) -> str:

@@ -10,11 +10,18 @@ Each case asserts the *reason string* as well as the drop, since the reason is
 what a person reads in the log when dictation mysteriously goes quiet.
 """
 
+import queue
+import sys
+import threading
 from dataclasses import dataclass
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from whisper_win.asr import accept
+from whisper_win.asr import Transcriber, accept
+from whisper_win.config import Config
+from whisper_win.segmenter import Segment
 
 
 @dataclass
@@ -134,3 +141,73 @@ def test_the_keyword_survives_the_gate():
     text, reason = accept([FakeSegment(text=" Roger.")], 500)
     assert reason is None, reason
     assert text == "Roger."
+
+
+@pytest.mark.parametrize("parts, expected", [
+    (["Первое.", "Второе"], "Первое. Второе"),
+    (["Первое", "слово"], "Первое слово"),
+    (["Привет", ",", " мир"], "Привет, мир"),
+    (["Число 3.", "14."], "Число 3.14."),
+])
+def test_prose_repairs_missing_spaces_at_model_boundaries(parts, expected):
+    text, reason = accept([FakeSegment(text=part) for part in parts], 2200, prose=True)
+    assert (text, reason) == (expected, None)
+
+
+@pytest.fixture
+def transcribe(monkeypatch):
+    def run(cfg, *inputs):
+        calls = []
+
+        class Model:
+            max_length = 64
+            hf_tokenizer = SimpleNamespace(encode=lambda value, **kw: SimpleNamespace(
+                ids=value.split()))
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcribe(self, audio, **kwargs):
+                calls.append(kwargs)
+                parts = [FakeSegment(text=raw) for raw in inputs] if audio.any() else []
+                return iter(parts), SimpleNamespace(language="ru", language_probability=1.0)
+
+        segments = queue.Queue()
+        segments.put(Segment(np.ones(1), 1500, 1600, 0.9, False))
+        segments.put(None)
+        received = []
+        monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+        Transcriber(cfg, segments=segments, emit=received.append, ready=threading.Event(),
+                    stop=threading.Event()).run()
+        return received, calls[-1]
+
+    return run
+
+
+@pytest.mark.parametrize("mode, expected", [
+    ("commands", "Когда приедешь, позвони"),
+    ("prose", "Когда приедешь, позвони."),
+])
+def test_dictation_mode_and_vocabulary_reach_recognition(transcribe, mode, expected):
+    cfg = Config(language="ru", dictation_mode=mode, vocabulary=("СКБ", "Northwind Labs"))
+    received, kwargs = transcribe(cfg, " Когда приедешь, позвони.")
+    assert received[0].utterance.text == expected
+    assert kwargs["hotwords"] == "СКБ, Northwind Labs"
+    if mode == "prose":
+        assert "," in kwargs["initial_prompt"] and "?" in kwargs["initial_prompt"]
+
+
+def test_prose_does_not_change_keyword_matching(transcribe):
+    cfg = Config(dictation_mode="prose", language="ru")
+    received, kwargs = transcribe(cfg, " Роджер!")
+    assert received[0].utterance.send_enter
+    assert received[0].utterance.text == ""
+    assert kwargs["hotwords"] is None
+
+
+def test_oversized_vocabulary_warns_and_keeps_complete_terms(transcribe, caplog):
+    cfg = Config(language="en", initial_prompt="An existing prompt.",
+                 vocabulary=("Northwind Labs", "АБВ " * 40 + "СКБ"))
+    _, kwargs = transcribe(cfg, " A sample phrase.")
+    assert kwargs["hotwords"] == "Northwind Labs"
+    assert "using 1 of 2 entries" in caplog.text

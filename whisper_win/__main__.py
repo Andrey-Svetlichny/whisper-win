@@ -76,8 +76,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="silence that ends a phrase (default: 500)")
     parser.add_argument("--no-enter", action="store_true",
                         help="ignore the keyword; never press Enter")
+    parser.add_argument("--prose", action="store_true",
+                        help="dictate ordinary text with punctuation and phrase spacing")
     parser.add_argument("--keep-punctuation", action="store_true",
-                        help="keep a trailing period on dictated text")
+                        help="keep trailing punctuation in command mode")
     parser.add_argument("--dry-run", action="store_true",
                         help="print what would be typed; never touch a pane")
     parser.add_argument("--no-tab-status", action="store_true",
@@ -98,6 +100,7 @@ def config_from_args(args: argparse.Namespace) -> Config:
         "device": args.device,
         "vad": args.vad,
         "silence_ms": args.silence_ms,
+        "dictation_mode": "prose" if args.prose else None,
         "keyword_enter": False if args.no_enter else None,
         "strip_trailing_punctuation": False if args.keep_punctuation else None,
         "dry_run": True if args.dry_run else None,
@@ -244,8 +247,8 @@ def install_hook() -> int:
 def banner(cfg: Config, own: str | None) -> None:
     log.info("whisper-win: language=%s vad=%s silence=%dms model=%s",
              cfg.language, cfg.vad, cfg.silence_ms, cfg.model)
-    log.info("gpu=%d compute=%s beam=%d delivery=%s",
-             cfg.gpu_index, cfg.compute_type, cfg.beam_size, cfg.delivery)
+    log.info("gpu=%d compute=%s beam=%d delivery=%s mode=%s",
+             cfg.gpu_index, cfg.compute_type, cfg.beam_size, cfg.delivery, cfg.dictation_mode)
     log.info('say "Roger" on its own to press Enter: %s | join with space: %s | dry run: %s',
              "on" if cfg.keyword_enter else "off",
              "on" if cfg.join_with_space else "off",
